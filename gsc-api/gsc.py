@@ -249,13 +249,15 @@ def build_filter_groups(args):
 
 
 def build_extra_body(args):
-    """Необязательные поля searchanalytics.query: dimensionFilterGroups / type / dataState / aggregationType."""
+    """Необязательные поля searchanalytics.query: dimensionFilterGroups / type / scope / dataState / aggregationType."""
     body = {}
     filter_groups = build_filter_groups(args)
     if filter_groups:
         body["dimensionFilterGroups"] = filter_groups
     if getattr(args, "search_type", None):
         body["type"] = args.search_type.upper()
+    if getattr(args, "scope", None):
+        body["scope"] = args.scope.upper()
     if getattr(args, "data_state", None):
         body["dataState"] = args.data_state.upper()
     if getattr(args, "aggregation_type", None):
@@ -489,12 +491,17 @@ def _add_numeric_filter_args(p):
 
 
 def cmd_query(args):
+    no_position = args.scope == "generative_ai"  # API не отдаёт позицию для этого scope
+    if no_position and (args.sort_by == "position" or args.min_position is not None or args.max_position is not None):
+        raise SystemExit("--scope generative_ai: API не отдаёт позицию, фильтр и сортировка по position недоступны")
     extra_body = build_extra_body(args)
     records = run_query(args.site, args.start, args.end, args.dimensions,
                          extra_body=extra_body, row_limit=args.row_limit,
                          refresh=args.refresh, keep_fragments=args.keep_fragments)
     records = apply_numeric_filters(records, args)
     records.sort(key=lambda r: r.get(args.sort_by, 0), reverse=not args.sort_asc)
+    if no_position:
+        records = [{k: v for k, v in r.items() if k != "position"} for r in records]
     print_table(records, csv_path=args.csv, limit=args.limit)
 
 
@@ -523,8 +530,9 @@ def cmd_compare(args):
             "delta_clicks": rb["clicks"] - ra["clicks"],
             "impressions_a": ra["impressions"], "impressions_b": rb["impressions"],
             "delta_impressions": rb["impressions"] - ra["impressions"],
-            "position_a": ra["position"], "position_b": rb["position"],
         })
+        if args.scope != "generative_ai":  # API не отдаёт позицию для этого scope
+            row.update({"position_a": ra["position"], "position_b": rb["position"]})
         rows.append(row)
 
     rows.sort(key=lambda r: r[args.sort_by], reverse=(args.order == "desc"))
@@ -668,6 +676,9 @@ def _add_filter_args(p):
                     choices=["web", "image", "video", "news", "discover", "google_news", "web_multimodal"],
                     help="Тип поиска (по умолчанию web). discover/google_news — трафик из Google Discover / Google News; "
                          "web_multimodal — без разреза и фильтра по query и без brandedClassification")
+    p.add_argument("--scope", choices=["overall", "generative_ai"],
+                    help="overall — весь поиск, включая ИИ-функции (по умолчанию); generative_ai — только ИИ-функции поиска: "
+                         "без position и без разреза и фильтра по query, searchAppearance, brandedClassification")
     p.add_argument("--keep-fragments", action="store_true",
                     help="Не схлопывать #-варианты страниц (jump-ссылки): каждый URL с # отдельной строкой")
     p.add_argument("--data-state", choices=["final", "all", "hourly_all"],

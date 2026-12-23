@@ -1,6 +1,6 @@
 ---
 name: gsc-api
-description: Гибкие разовые запросы к Google Search Console - данные по конкретному URL, по разрезу (страна/запрос/устройство), динамика по датам, сравнение двух периодов для поиска упавших или выросших страниц/запросов, числовые фильтры по метрикам (точки роста), поиск каннибализации запросов, бренд и небренд по классификации Google. Используй, когда нужен нестандартный срез GSC-данных, а не полный клиентский отчёт.
+description: Гибкие разовые запросы к Google Search Console - данные по конкретному URL, по разрезу (страна/запрос/устройство), динамика по датам, сравнение двух периодов для поиска упавших или выросших страниц/запросов, числовые фильтры по метрикам (точки роста), поиск каннибализации запросов, бренд и небренд по классификации Google, клики и показы только в ИИ-функциях поиска (generative AI). Используй, когда нужен нестандартный срез GSC-данных, а не полный клиентский отчёт.
 ---
 
 # GSC API — гибкие запросы
@@ -120,6 +120,20 @@ python gsc.py query --site sc-domain:example.com --start 2026-06-01 --end 2026-0
   по `date` были. Пустой ответ сначала проверять так, а не считать, что брендового трафика нет.
 - Не сочетается с `searchAppearance` и с `--search-type web_multimodal` (ни разрез, ни фильтр).
 
+### ИИ-функции поиска — `--scope generative_ai`
+```
+python gsc.py query --site sc-domain:example.com --start 2026-11-01 --end 2026-11-30 \
+  --dimensions page --scope generative_ai --sort-by impressions
+```
+Клики и показы только в генеративных ИИ-функциях Google. Обычный запрос (`overall`, по умолчанию) их уже
+включает, поэтому складывать эти два числа нельзя. Работает в `query`, `compare`, `groups`.
+- Разрезы и фильтры: `page`, `country`, `device`, разрезы `date` и `hour`. По `query`, `searchAppearance`
+  и `brandedClassification` API отвечает 400: узнать запросы, по которым показан ИИ-ответ, нельзя.
+- Позиции в ответе нет: скрипт не выводит колонку и не принимает `--min-position`/`--max-position`
+  и `--sort-by position`.
+- `--search-type`: только `web`, `discover`, `web_multimodal`, на остальные API отвечает 400.
+- Показы по `page` больше, чем по `date`: в одном ответе может быть несколько страниц сайта.
+
 ### Jump-ссылки (`#раздел`) отдельными строками
 ```
 python gsc.py query --site sc-domain:example.com --start 2026-06-01 --end 2026-06-30 \
@@ -194,6 +208,7 @@ mobile usability, rich results). Полный JSON ответа — `--raw`. К�
 `--filter query:not_regex:^(brand1|brand2)` — исключить брендовые запросы по regex.
 
 Прочие: `--search-type` (web/image/video/news/discover/google_news/web_multimodal, по умолчанию web),
+`--scope` (overall/generative_ai, по умолчанию overall, см. «ИИ-функции поиска»),
 `--keep-fragments` (не схлопывать URL с `#`, см. «Jump-ссылки»),
 `--data-state` (final/all/hourly_all), `--aggregation-type` (auto/by_property/by_page/
 by_news_showcase_panel, по умолчанию auto), `--row-limit` (пагинация, по умолчанию
@@ -232,7 +247,7 @@ python -c "import sys; print(sys.argv)" --page-contains /episodes/123
 ## Кэш — чтобы не жечь лимиты API
 
 Каждый запрос (`query`/`compare`/`groups`/`inspect`) кэшируется в `cache\` рядом с этим файлом,
-по точному набору параметров (site, период, dimensions, фильтры, searchType, dataState,
+по точному набору параметров (site, период, dimensions, фильтры, searchType, scope, dataState,
 aggregationType). Повторный такой же вопрос отвечает из кэша мгновенно, без обращения
 к API. Если нужны свежие данные за тот же период — `--refresh`. В кэше лежат сырые строки
 API, URL с `#` схлопываются при чтении, поэтому `--keep-fragments` берёт те же данные из кэша.
